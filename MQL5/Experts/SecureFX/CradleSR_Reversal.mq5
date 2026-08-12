@@ -19,7 +19,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Reverse-engineering study"
 #property link      "https://www.mql5.com/en/signals/1750952"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Four independent AUDCAD/NZDCAD reversal bots with averaging recovery."
 #property description "Reconstructed from published trade history - test on demo first."
 
@@ -29,83 +29,92 @@
 input group "=== Global ==="
 input ulong  InpSlippage        = 30;      // Max slippage (points)
 input int    InpMaxSpread       = 60;      // Max spread (5-digit points, 0 = off)
-input double InpEquityStopPct   = 0.0;     // Close everything below this % of balance (0 = off)
 input bool   InpShowPanel       = true;    // Show status comment on chart
 
+input group "=== Risk backstops (these bound the damage, not the price stop) ==="
+input double InpMaxBasketLossPct = 6.0;    // Cut ONE basket at this % of balance lost (0 = off)
+input double InpMaxPortfolioLoss = 12.0;   // Flatten ALL baskets at this combined % lost (0 = off)
+input double InpMaxBasketLots    = 0.0;    // Stop adding legs above this total volume (0 = off)
+input int    InpMaxSameDirBaskets= 1;      // Bots allowed to hold one direction on one symbol
+input double InpEquityStopPct    = 0.0;    // Flatten and HALT below this % of balance (0 = off)
+
 //--- bot 1 ----------------------------------------------------------
-input group "=== Bot 1 : core H1 fade (TP 260 / SL 5000) ==="
+input group "=== Bot 1 : core H1 fade ==="
 input bool            B1_Enabled      = true;                // Enabled
 input long            B1_Magic        = 17509521;            // Magic number
-input string          B1_Symbols      = "AUDCAD,NZDCAD";     // Symbols (comma separated)
+input string          B1_Symbols      = "AUDCAD,NZDCAD,AUDNZD";     // Symbols (comma separated)
 input ENUM_TIMEFRAMES B1_Timeframe    = PERIOD_H1;           // Signal timeframe
-input int             B1_Lookback     = 12;                  // Range lookback (bars)
+input int             B1_Lookback     = 8;                  // Range lookback (bars)
 input ENUM_SFX_TRIGGER B1_TriggerMode = SFX_TRIG_POINTS;     // Trigger measurement
-input int             B1_MinMove      = 150;                 // Min adverse move (points)
+input int             B1_MinMove      = 120;                 // Min adverse move (points)
 input double          B1_AtrMult      = 1.0;                 // ATR multiple (ATR mode)
-input int             B1_Tolerance    = 20;                  // Distance allowed from range extreme
-input int             B1_StartHour    = 1;                   // Session start hour (server)
-input int             B1_EndHour      = 7;                   // Session end hour (server)
+input int             B1_Tolerance    = 40;                  // Distance allowed from range extreme
+input int             B1_StartHour    = 0;                   // Session start hour (server)
+input int             B1_EndHour      = 24;                   // Session end hour (server)
 input string          B1_Days         = "12345";             // Trading days (1=Mon .. 5=Fri)
-input int             B1_TakeProfit   = 260;                 // Take profit (points)
-input int             B1_StopLoss     = 5000;                // Stop loss (points)
-input int             B1_GridStep     = 250;                 // Grid step (points)
-input double          B1_LotMult      = 1.0;                 // Lot multiplier per leg
-input int             B1_MaxLegs      = 10;                  // Max legs per basket
+input int             B1_TakeProfit   = 299;                 // Take profit (points)
+input int             B1_StopLoss     = 0;                   // Broker stop (points, 0 = none)
+input int             B1_GridStep     = 200;                 // Grid step (points)
+input double          B1_GridFactor   = 1.0;                 // Grid step growth per leg
+input double          B1_LotMult      = 1.5;                 // Lot multiplier per leg
+input int             B1_MaxLegs      = 6;                  // Max legs per basket
 input ENUM_SFX_LOT    B1_LotMode      = SFX_LOT_FIXED;       // Lot mode
 input double          B1_BaseLot      = 0.01;                // Base lot
 input double          B1_BalPerLot    = 15000;               // Balance per base lot (balance mode)
 
 //--- bot 2 ----------------------------------------------------------
-input group "=== Bot 2 : wide-target fade (TP 370 / SL 5000) ==="
+input group "=== Bot 2 : wide-target fade ==="
 input bool            B2_Enabled      = true;                // Enabled
 input long            B2_Magic        = 17509522;            // Magic number
-input string          B2_Symbols      = "AUDCAD";            // Symbols (comma separated)
+input string          B2_Symbols      = "NZDCAD";            // Symbols (comma separated)
 input ENUM_TIMEFRAMES B2_Timeframe    = PERIOD_H1;           // Signal timeframe
-input int             B2_Lookback     = 12;                  // Range lookback (bars)
+input int             B2_Lookback     = 8;                  // Range lookback (bars)
 input ENUM_SFX_TRIGGER B2_TriggerMode = SFX_TRIG_POINTS;     // Trigger measurement
-input int             B2_MinMove      = 200;                 // Min adverse move (points)
+input int             B2_MinMove      = 120;                 // Min adverse move (points)
 input double          B2_AtrMult      = 1.2;                 // ATR multiple (ATR mode)
-input int             B2_Tolerance    = 20;                  // Distance allowed from range extreme
+input int             B2_Tolerance    = 40;                  // Distance allowed from range extreme
 input int             B2_StartHour    = 0;                   // Session start hour (server)
 input int             B2_EndHour      = 24;                  // Session end hour (server)
 input string          B2_Days         = "12345";             // Trading days (1=Mon .. 5=Fri)
-input int             B2_TakeProfit   = 370;                 // Take profit (points)
-input int             B2_StopLoss     = 5000;                // Stop loss (points)
-input int             B2_GridStep     = 250;                 // Grid step (points)
-input double          B2_LotMult      = 1.0;                 // Lot multiplier per leg
-input int             B2_MaxLegs      = 10;                  // Max legs per basket
+input int             B2_TakeProfit   = 425;                 // Take profit (points)
+input int             B2_StopLoss     = 0;                   // Broker stop (points, 0 = none)
+input int             B2_GridStep     = 200;                 // Grid step (points)
+input double          B2_GridFactor   = 1.0;                 // Grid step growth per leg
+input double          B2_LotMult      = 1.5;                 // Lot multiplier per leg
+input int             B2_MaxLegs      = 6;                  // Max legs per basket
 input ENUM_SFX_LOT    B2_LotMode      = SFX_LOT_FIXED;       // Lot mode
 input double          B2_BaseLot      = 0.01;                // Base lot
 input double          B2_BalPerLot    = 15000;               // Balance per base lot (balance mode)
 
 //--- bot 3 ----------------------------------------------------------
-input group "=== Bot 3 : fast-target fade (TP 180 / SL 5000) ==="
+input group "=== Bot 3 : fast-target fade ==="
 input bool            B3_Enabled      = true;                // Enabled
 input long            B3_Magic        = 17509523;            // Magic number
-input string          B3_Symbols      = "NZDCAD";            // Symbols (comma separated)
+input string          B3_Symbols      = "AUDNZD";            // Symbols (comma separated)
 input ENUM_TIMEFRAMES B3_Timeframe    = PERIOD_H1;           // Signal timeframe
-input int             B3_Lookback     = 6;                   // Range lookback (bars)
+input int             B3_Lookback     = 8;                   // Range lookback (bars)
 input ENUM_SFX_TRIGGER B3_TriggerMode = SFX_TRIG_POINTS;     // Trigger measurement
 input int             B3_MinMove      = 120;                 // Min adverse move (points)
 input double          B3_AtrMult      = 0.8;                 // ATR multiple (ATR mode)
-input int             B3_Tolerance    = 20;                  // Distance allowed from range extreme
+input int             B3_Tolerance    = 40;                  // Distance allowed from range extreme
 input int             B3_StartHour    = 0;                   // Session start hour (server)
 input int             B3_EndHour      = 24;                  // Session end hour (server)
 input string          B3_Days         = "12345";             // Trading days (1=Mon .. 5=Fri)
-input int             B3_TakeProfit   = 180;                 // Take profit (points)
-input int             B3_StopLoss     = 5000;                // Stop loss (points)
-input int             B3_GridStep     = 250;                 // Grid step (points)
-input double          B3_LotMult      = 2.0;                 // Lot multiplier per leg
-input int             B3_MaxLegs      = 8;                   // Max legs per basket
+input int             B3_TakeProfit   = 207;                 // Take profit (points)
+input int             B3_StopLoss     = 0;                   // Broker stop (points, 0 = none)
+input int             B3_GridStep     = 200;                 // Grid step (points)
+input double          B3_GridFactor   = 1.0;                 // Grid step growth per leg
+input double          B3_LotMult      = 1.5;                 // Lot multiplier per leg
+input int             B3_MaxLegs      = 6;                   // Max legs per basket
 input ENUM_SFX_LOT    B3_LotMode      = SFX_LOT_FIXED;       // Lot mode
 input double          B3_BaseLot      = 0.01;                // Base lot
 input double          B3_BalPerLot    = 15000;               // Balance per base lot (balance mode)
 
 //--- bot 4 ----------------------------------------------------------
-input group "=== Bot 4 : limit straddle (TP 300 / SL 3000) ==="
+input group "=== Bot 4 : limit straddle ==="
 input bool            B4_Enabled      = true;                // Enabled
 input long            B4_Magic        = 17509524;            // Magic number
-input string          B4_Symbols      = "AUDCAD,NZDCAD";     // Symbols (comma separated)
+input string          B4_Symbols      = "AUDCAD,NZDCAD,AUDNZD";     // Symbols (comma separated)
 input ENUM_TIMEFRAMES B4_Timeframe    = PERIOD_H1;           // Scheduling timeframe
 input int             B4_StraddleHour = 17;                  // Hour the straddle is placed (server)
 input int             B4_Distance     = 350;                 // Distance either side (points)
@@ -113,11 +122,12 @@ input double          B4_ExpiryHours  = 5.0;                 // Delete unfilled 
 input ENUM_SFX_TRIGGER B4_TriggerMode = SFX_TRIG_POINTS;     // Distance measurement
 input double          B4_AtrMult      = 1.0;                 // ATR multiple (ATR mode)
 input string          B4_Days         = "12345";             // Trading days (1=Mon .. 5=Fri)
-input int             B4_TakeProfit   = 300;                 // Take profit (points)
-input int             B4_StopLoss     = 3000;                // Stop loss (points)
-input int             B4_GridStep     = 600;                 // Grid step (points)
-input double          B4_LotMult      = 2.0;                 // Lot multiplier per leg
-input int             B4_MaxLegs      = 8;                   // Max legs per basket
+input int             B4_TakeProfit   = 345;                 // Take profit (points)
+input int             B4_StopLoss     = 0;                   // Broker stop (points, 0 = none)
+input int             B4_GridStep     = 200;                 // Grid step (points)
+input double          B4_GridFactor   = 1.0;                 // Grid step growth per leg
+input double          B4_LotMult      = 1.5;                 // Lot multiplier per leg
+input int             B4_MaxLegs      = 6;                   // Max legs per basket
 input ENUM_SFX_LOT    B4_LotMode      = SFX_LOT_FIXED;       // Lot mode
 input double          B4_BaseLot      = 0.01;                // Base lot
 input double          B4_BalPerLot    = 15000;               // Balance per base lot (balance mode)
@@ -146,11 +156,15 @@ int OnInit(void)
    Bot1.TakeProfitPoints = B1_TakeProfit;
    Bot1.StopLossPoints   = B1_StopLoss;
    Bot1.GridStepPoints   = B1_GridStep;
+   Bot1.GridStepFactor  = B1_GridFactor;
    Bot1.LotMultiplier    = B1_LotMult;
    Bot1.MaxLegs          = B1_MaxLegs;
    Bot1.LotMode          = B1_LotMode;
    Bot1.BaseLotSize      = B1_BaseLot;
    Bot1.BalancePerLot    = B1_BalPerLot;
+   Bot1.MaxBasketLossPct = InpMaxBasketLossPct;
+   Bot1.MaxBasketLots    = InpMaxBasketLots;
+   Bot1.MaxSameDirBaskets= InpMaxSameDirBaskets;
    Bot1.MaxSpreadPoints  = InpMaxSpread;
    Bot1.Slippage         = InpSlippage;
 
@@ -171,11 +185,15 @@ int OnInit(void)
    Bot2.TakeProfitPoints = B2_TakeProfit;
    Bot2.StopLossPoints   = B2_StopLoss;
    Bot2.GridStepPoints   = B2_GridStep;
+   Bot2.GridStepFactor  = B2_GridFactor;
    Bot2.LotMultiplier    = B2_LotMult;
    Bot2.MaxLegs          = B2_MaxLegs;
    Bot2.LotMode          = B2_LotMode;
    Bot2.BaseLotSize      = B2_BaseLot;
    Bot2.BalancePerLot    = B2_BalPerLot;
+   Bot2.MaxBasketLossPct = InpMaxBasketLossPct;
+   Bot2.MaxBasketLots    = InpMaxBasketLots;
+   Bot2.MaxSameDirBaskets= InpMaxSameDirBaskets;
    Bot2.MaxSpreadPoints  = InpMaxSpread;
    Bot2.Slippage         = InpSlippage;
 
@@ -196,11 +214,15 @@ int OnInit(void)
    Bot3.TakeProfitPoints = B3_TakeProfit;
    Bot3.StopLossPoints   = B3_StopLoss;
    Bot3.GridStepPoints   = B3_GridStep;
+   Bot3.GridStepFactor  = B3_GridFactor;
    Bot3.LotMultiplier    = B3_LotMult;
    Bot3.MaxLegs          = B3_MaxLegs;
    Bot3.LotMode          = B3_LotMode;
    Bot3.BaseLotSize      = B3_BaseLot;
    Bot3.BalancePerLot    = B3_BalPerLot;
+   Bot3.MaxBasketLossPct = InpMaxBasketLossPct;
+   Bot3.MaxBasketLots    = InpMaxBasketLots;
+   Bot3.MaxSameDirBaskets= InpMaxSameDirBaskets;
    Bot3.MaxSpreadPoints  = InpMaxSpread;
    Bot3.Slippage         = InpSlippage;
 
@@ -221,11 +243,15 @@ int OnInit(void)
    Bot4.TakeProfitPoints   = B4_TakeProfit;
    Bot4.StopLossPoints     = B4_StopLoss;
    Bot4.GridStepPoints     = B4_GridStep;
+   Bot4.GridStepFactor  = B4_GridFactor;
    Bot4.LotMultiplier      = B4_LotMult;
    Bot4.MaxLegs            = B4_MaxLegs;
    Bot4.LotMode            = B4_LotMode;
    Bot4.BaseLotSize        = B4_BaseLot;
    Bot4.BalancePerLot      = B4_BalPerLot;
+   Bot4.MaxBasketLossPct  = InpMaxBasketLossPct;
+   Bot4.MaxBasketLots     = InpMaxBasketLots;
+   Bot4.MaxSameDirBaskets = InpMaxSameDirBaskets;
    Bot4.MaxSpreadPoints    = InpMaxSpread;
    Bot4.Slippage           = InpSlippage;
 
@@ -305,10 +331,43 @@ void CloseEverything(void)
   }
 
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Combined floating P/L of every basket this EA owns                |
+//+------------------------------------------------------------------+
+double PortfolioFloating(void)
+  {
+   double p = 0.0;
+   for(int i=PositionsTotal()-1; i>=0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0)
+         continue;
+      if(!SFXIsOurMagic(PositionGetInteger(POSITION_MAGIC)))
+         continue;
+      p += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+     }
+   return(p);
+  }
+
+//+------------------------------------------------------------------+
 void RunBots(void)
   {
    if(g_halted)
       return;
+
+   //--- portfolio backstop. Several bots can be underwater at once, so a
+   //--- per-basket limit alone does not bound the account. This does.
+   if(InpMaxPortfolioLoss > 0.0)
+     {
+      double lim = -InpMaxPortfolioLoss / 100.0 * AccountInfoDouble(ACCOUNT_BALANCE);
+      double fl  = PortfolioFloating();
+      if(fl <= lim)
+        {
+         PrintFormat("Portfolio backstop: floating %.2f <= %.2f, flattening all baskets.",fl,lim);
+         CloseEverything();
+         return;
+        }
+     }
 
    if(EquityStopHit())
      {

@@ -41,6 +41,68 @@ enum ENUM_SFX_LOT
   };
 
 //+------------------------------------------------------------------+
+//| Shared registry, so the bots can see each other's exposure.       |
+//|                                                                   |
+//| The 2026-02-11 stop-out in the first backtest happened because    |
+//| two bots held the same direction on the same symbol and were      |
+//| stopped by the same candle. Independent bots are only independent |
+//| until they agree.                                                 |
+//+------------------------------------------------------------------+
+long g_sfxMagics[];
+
+void SFXRegisterMagic(const long m)
+  {
+   for(int i=0; i<ArraySize(g_sfxMagics); i++)
+      if(g_sfxMagics[i] == m)
+         return;
+   int n = ArraySize(g_sfxMagics);
+   ArrayResize(g_sfxMagics,n+1);
+   g_sfxMagics[n] = m;
+  }
+
+bool SFXIsOurMagic(const long m)
+  {
+   for(int i=0; i<ArraySize(g_sfxMagics); i++)
+      if(g_sfxMagics[i] == m)
+         return(true);
+   return(false);
+  }
+
+//--- how many distinct bots already hold this direction on this symbol
+int SFXCountDirBaskets(const string sym,const int dir)
+  {
+   long seen[];
+   int  n = 0;
+   for(int i=PositionsTotal()-1; i>=0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0)
+         continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym)
+         continue;
+      long m = PositionGetInteger(POSITION_MAGIC);
+      if(!SFXIsOurMagic(m))
+         continue;
+      int d = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+      if(d != dir)
+         continue;
+      bool dup = false;
+      for(int k=0; k<n; k++)
+         if(seen[k] == m)
+           {
+            dup = true;
+            break;
+           }
+      if(dup)
+         continue;
+      ArrayResize(seen,n+1);
+      seen[n] = m;
+      n++;
+     }
+   return(n);
+  }
+
+//+------------------------------------------------------------------+
 //| One independent reversal bot                                     |
 //+------------------------------------------------------------------+
 class CReversalBot
@@ -111,9 +173,14 @@ public:
 
    //--- exits
    int               TakeProfitPoints;
-   int               StopLossPoints;
+   int               StopLossPoints;      // 0 = no broker-side stop at all
    bool              CommonStopLoss;      // all legs share leg #1's stop price
    bool              UseMoneyClose;       // also close at market once the money target is reached
+
+   //--- risk backstops (these, not the price stop, bound the damage)
+   double            MaxBasketLossPct;    // close the basket at this % of balance lost (0 = off)
+   double            MaxBasketLots;       // stop adding legs above this total volume (0 = off)
+   int               MaxSameDirBaskets;   // how many bots may hold one direction on one symbol (0 = off)
 
    //--- averaging grid
    int               GridStepPoints;
@@ -164,6 +231,9 @@ CReversalBot::CReversalBot(void)
    StopLossPoints      = 5000;
    CommonStopLoss      = true;
    UseMoneyClose       = true;
+   MaxBasketLossPct    = 6.0;
+   MaxBasketLots       = 0.0;
+   MaxSameDirBaskets   = 1;
    GridStepPoints      = 250;
    GridStepFactor      = 1.0;
    LotMultiplier       = 1.0;
@@ -232,6 +302,7 @@ bool CReversalBot::Init(const string name)
          PrintFormat("%s: cannot create ATR handle for %s",m_name,m_syms[i]);
      }
 
+   SFXRegisterMagic(Magic);
    m_trade.SetExpertMagicNumber(Magic);
    m_trade.SetDeviationInPoints(Slippage);
    m_trade.SetAsyncMode(false);
@@ -733,6 +804,21 @@ void CReversalBot::Process(void)
 
          SyncBasket(sym,dir,totVol,breakEven,firstVol,firstPrice);
 
+         //--- hard money backstop: this is what bounds a bad basket, not the
+         //--- price stop. It is checked before the profit target so that a
+         //--- basket in trouble is cut on the same tick it crosses the limit.
+         if(MaxBasketLossPct > 0.0)
+           {
+            double limit = -MaxBasketLossPct / 100.0 * AccountInfoDouble(ACCOUNT_BALANCE);
+            if(profit <= limit)
+              {
+               PrintFormat("%s: %s basket cut at %.2f (limit %.2f, %d legs)",
+                           m_name,sym,profit,limit,count);
+               CloseBasket(sym);
+               continue;
+              }
+           }
+
          if(UseMoneyClose)
            {
             double target = TargetMoney(sym,firstVol);
@@ -743,7 +829,8 @@ void CReversalBot::Process(void)
               }
            }
 
-         if(count < MaxLegs && LotMultiplier > 0.0 && GridStepPoints > 0)
+         bool volRoom = (MaxBasketLots <= 0.0 || totVol < MaxBasketLots);
+         if(count < MaxLegs && volRoom && LotMultiplier > 0.0 && GridStepPoints > 0)
            {
             double factor = MathPow(GridStepFactor,MathMax(0,count-1));
             double step   = PtsToPrice(sym,GridStepPoints) * factor;
@@ -781,8 +868,12 @@ void CReversalBot::Process(void)
       if(!SessionOK(TimeCurrent()))
          continue;
       int sig = FadeSignal(sym,idx);
-      if(sig != 0)
-         OpenFirstLeg(sym,sig);
+      if(sig == 0)
+         continue;
+      //--- do not let a second bot pile into a direction another one already holds
+      if(MaxSameDirBaskets > 0 && SFXCountDirBaskets(sym,sig) >= MaxSameDirBaskets)
+         continue;
+      OpenFirstLeg(sym,sig);
      }
   }
 //+------------------------------------------------------------------+

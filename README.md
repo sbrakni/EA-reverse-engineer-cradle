@@ -30,13 +30,14 @@ python3 analysis/analyze_history.py analysis/signal_1750952_history.csv -o analy
 
 Each bot watches the H1 close of its symbols. When price has run at least
 *D* points and closed at the extreme of the last *N* bars, the bot fades it —
-buying the low, selling the high — with a fixed take profit and a very wide
-5,000-point protective stop. If price keeps running, the bot averages in every
-~250 points, up to ten legs, and rewrites the take profit of the whole group
-to `breakEven + TP × firstLot / totalLots`, i.e. **the level where the basket
-banks exactly the money the first trade was aiming at**. One bot works
-differently: at 17:00 server time it brackets the market with a Buy Limit and
-a Sell Limit ±350 points away and deletes whatever is left five hours later.
+buying the low, selling the high — with a fixed take profit. If price keeps
+running, the bot averages in every *G* points and rewrites the take profit of
+the whole group to `breakEven + TP × firstLot / totalLots`, i.e. **the level
+where the basket banks exactly the money the first trade was aiming at**. One
+bot works differently: at 17:00 server time it brackets the market with a Buy
+Limit and a Sell Limit ±350 points away and deletes whatever is left five
+hours later. Losses are bounded by money backstops rather than a price stop
+(see [Risk controls](#risk-controls)).
 
 That structure is what produced the observed 73.7 % deal win rate alongside a
 95.0 % *basket* win rate.
@@ -54,10 +55,12 @@ That structure is what produced the observed 73.7 % deal win rate alongside a
 
 2. Open `CradleSR_Reversal.mq5` in MetaEditor and press **F7**.
 3. Attach it to **one** chart only — any symbol, any period. The bots address
-   `AUDCAD` / `NZDCAD` directly, so the chart itself is irrelevant. Make sure
-   those symbols exist in Market Watch, and adjust the symbol inputs if your
-   broker uses a suffix (`AUDCAD.pro`, `AUDCADm`, …).
-4. Enable algorithmic trading.
+   `AUDCAD` / `NZDCAD` / `AUDNZD` directly, so the chart itself is irrelevant.
+   Make sure those symbols exist in Market Watch, and adjust the symbol inputs
+   if your broker uses a suffix (`AUDCAD.pro`, `AUDCADm`, …).
+4. Load a preset from `MQL5/Presets/` (see below), or keep the defaults, which
+   are the Balanced profile.
+5. Enable algorithmic trading.
 
 All distances are given in **5-digit points** (260 points = 26 pips). The EA
 converts automatically on 4-digit brokers, so the inputs mean the same thing
@@ -65,23 +68,64 @@ either way.
 
 ---
 
-## The four bots as shipped
+## Presets
+
+`MQL5/Presets/` holds four ready-made profiles. Load one in the Strategy
+Tester or the EA dialog (**Load** button). Two years of hourly data,
+$10,000, 0.01 base lot - full method and caveats in
+[`docs/OPTIMISATION.md`](docs/OPTIMISATION.md):
+
+| Profile | CAGR | Max DD | Trades | Basket cap | Portfolio cap | Lots in a full basket |
+|---|---|---|---|---|---|---|
+| `CradleSR_Original` | 5.0 % | 9.5 % | 627 | 6 % | 12 % | 0.10 |
+| `CradleSR_Conservative` | 13.2 % | 3.9 % | 1,861 | 4 % | 8 % | **0.06** |
+| `CradleSR_Balanced` *(EA default)* | 17.7 % | 8.0 % | 2,152 | 6 % | 12 % | 0.21 |
+| `CradleSR_Aggressive` | 25.7 % | 1.0 % | 3,076 | 8 % | 18 % | **2.55** |
+
+**The last column is the risk, not the drawdown column.** Aggressive shows the
+smallest drawdown in the table because its 2x martingale recovered everything
+over these two years; a basket that fills completely is 2.55 lots per 0.01 of
+base lot, roughly $170k of notional on a $10k account. Conservative earns half
+as much and cannot produce that outcome at all.
+
+`Original` reproduces the measured signal parameters, for reference.
+
+## The four bots (Balanced defaults)
 
 | | Bot 1 "core" | Bot 2 "wide" | Bot 3 "fast" | Bot 4 "straddle" |
 |---|---|---|---|---|
 | Entry | H1 close, market | H1 close, market | H1 close, market | Buy/Sell Limit pair at 17:00 |
-| Symbols | AUDCAD, NZDCAD | AUDCAD | NZDCAD | AUDCAD, NZDCAD |
-| Take profit | 260 | 370 | 180 | 300 |
-| Stop loss | 5000 | 5000 | 5000 | 3000 |
-| Lookback | 12 bars | 12 bars | 6 bars | — |
-| Trigger | 150 pts | 200 pts | 120 pts | ±350 pts, 5 h expiry |
-| Session | 01–07 server | all day | all day | 17:00 placement |
-| Grid step | 250 | 250 | 250 | 600 |
-| Lot multiplier | ×1 | ×1 | ×2 | ×2 |
-| Max legs | 10 | 10 | 8 | 8 |
+| Symbols | AUDCAD, NZDCAD, AUDNZD | NZDCAD | AUDNZD | all three |
+| Take profit | 299 | 425 | 207 | 345 |
+| Broker stop | none | none | none | none |
+| Lookback | 8 bars | 8 bars | 8 bars | - |
+| Trigger | 120 pts | 120 pts | 120 pts | +/-350 pts, 5 h expiry |
+| Grid step | 200 | 200 | 200 | 200 |
+| Lot multiplier | x1.5 | x1.5 | x1.5 | x1.5 |
+| Max legs | 6 | 6 | 6 | 6 |
 | Magic | 17509521 | 17509522 | 17509523 | 17509524 |
 
 Each bot can be switched off on its own (`Bx_Enabled`).
+
+## Risk controls
+
+The broker-side stop is **off** by default. In the first backtest it fired
+once, on 2026-02-11, and cost -608.41 - the entire net profit of nineteen
+months - because the grid covers 2,250 points while the stop sat 5,000 points
+away, so the full stack rode the last 2,750 points with nothing left to
+average with. Removing it doubled the return and removed the worst trade.
+The full diagnosis is in [`docs/OPTIMISATION.md`](docs/OPTIMISATION.md).
+
+What bounds the risk instead:
+
+| Input | Meaning |
+|---|---|
+| `InpMaxBasketLossPct` | Cut **one** basket at this % of balance lost. Keep it above ~4 %: tighter values cut the recoveries this strategy lives on (2 % and 3 % both *lost* money in testing). |
+| `InpMaxPortfolioLoss` | Flatten **everything** at this combined % lost. Up to 7 baskets run at once, so this - not the per-basket cap - is what bounds the account. It never fired in two years. |
+| `InpMaxSameDirBaskets` | How many bots may hold the same direction on one symbol. `1` prevents the two-bot pile-up that doubled the February loss. |
+| `InpMaxBasketLots` | Optional hard ceiling on total basket volume. |
+| `InpEquityStopPct` | Last resort: flatten and **halt** the EA. |
+| `Bx_StopLoss` | Broker stop in points. `0` = none. Set it only if you also make the grid span it (`GridStep x MaxLegs ~ StopLoss`). |
 
 ### Notable inputs
 
@@ -89,11 +133,10 @@ Each bot can be switched off on its own (`Bx_Enabled`).
 |---|---|
 | `Bx_Lookback` / `Bx_MinMove` | The fade trigger: price must move `MinMove` points across `Lookback` H1 bars *and* close at the range extreme. |
 | `Bx_TriggerMode` | `SFX_TRIG_POINTS` (fixed) or `SFX_TRIG_ATR` (`Bx_AtrMult` × ATR). The measured straddle widths varied 249–716 points, which hints the original may be volatility-scaled. |
-| `Bx_Tolerance` | How far from the exact range extreme the close may sit (default 20 points). |
-| `Bx_StartHour` / `Bx_EndHour` | Server-hour window; set both equal to disable. Bot 1 defaults to 01–07 because 73 % of that family's historical entries fell there. |
-| `Bx_GridStep` / `Bx_LotMult` / `Bx_MaxLegs` | The averaging grid. **These control the tail risk.** |
+| `Bx_Tolerance` | How far from the exact range extreme the close may sit (default 40 points; the measured 20 was too strict and cost trades). |
+| `Bx_StartHour` / `Bx_EndHour` | Server-hour window; set both equal to disable. The measured signal put 73 % of Bot 1's entries in 01-07, but testing that filter cost more than it saved, so it ships off. |
+| `Bx_GridStep` / `Bx_GridFactor` / `Bx_LotMult` / `Bx_MaxLegs` | The averaging grid. **These control the tail risk.** |
 | `Bx_LotMode` | `SFX_LOT_FIXED`, or `SFX_LOT_BALANCE` to scale `Bx_BaseLot` per `Bx_BalPerLot` of balance (0.01 per $15,000 reproduces the observed sizing). |
-| `InpEquityStopPct` | Account circuit breaker: flatten everything and halt below this % of balance. Off by default; **switch it on before running this live.** |
 
 ---
 
@@ -135,8 +178,11 @@ source account shows several large balance adjustments (−36,831 in Oct 2022,
 −33,388 in May 2022, −12,779 in Mar 2026) whose nature the export does not
 explain.
 
-Raising `LotMult` or `MaxLegs` increases the tail far faster than the return.
-Use `InpEquityStopPct`, and test on demo first.
+Raising `LotMult` or `MaxLegs` increases the tail far faster than the return:
+going from the Conservative profile to Aggressive roughly doubles the return
+and multiplies a full basket's size by 42×. Size the account against the
+portfolio cap (8–18 % depending on profile), not against the backtest
+drawdown, and test on demo first.
 
 ---
 
@@ -145,8 +191,13 @@ Use `InpEquityStopPct`, and test on demo first.
 ```
 MQL5/Experts/SecureFX/CradleSR_Reversal.mq5   the EA: 4 bot instances + inputs
 MQL5/Include/SecureFX/ReversalBot.mqh         the engine (one class = one bot)
-analysis/analyze_history.py                   reproducible derivation
+MQL5/Presets/*.set                            four risk profiles
+analysis/analyze_history.py                   derives the strategy from the signal history
 analysis/signal_1750952_history.csv           the source history export
 analysis/report.txt                           generated evidence tables
+analysis/_engine.py                           Python replica of the EA
+analysis/evaluate_presets.py                  scores the presets on 2y of hourly data
+analysis/make_presets.py                      generates the .set files from the EA inputs
 docs/REVERSE_ENGINEERING.md                   how each number was obtained
+docs/OPTIMISATION.md                          the stop-loss diagnosis and the parameter work
 ```
