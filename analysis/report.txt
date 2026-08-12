@@ -1,0 +1,213 @@
+Reverse-engineering report for MQL5 signal #1750952
+source: analysis/signal_1750952_history.csv
+
+========================================================================
+1. OVERVIEW
+========================================================================
+positions          : 5036
+period             : 2022-05-17 04:00:00  ->  2026-08-11 09:50:00
+net profit         : 25089.56
+deal win rate      : 73.7%
+baskets (cycles)   : 3033
+basket win rate    : 95.0%
+mean basket result : 8.27
+worst basket       : -269.82
+balance operations : 13
+
+per symbol:
+           n               first                last  buys   profit
+sym                                                                
+AUDCAD  2044 2022-05-17 06:00:00 2026-08-11 07:45:00   889  9400.94
+AUDNZD  1114 2022-05-17 06:00:00 2025-04-03 15:45:03   493  6487.77
+NZDCAD  1878 2022-05-17 04:00:00 2026-08-11 09:50:00   929  9200.85
+
+========================================================================
+2. ENTRY TIMING  (which bar do first legs open on?)
+========================================================================
+first legs identified: 1460 of 5036
+
+minute-of-hour of bar-aligned first legs:
+  minute 00            : 635
+  minutes 15/30/45 avg : 16.7
+  other 5-min marks avg: 10.4
+  -> first legs are evaluated on the H1 close, not on M5/M15.
+
+first legs by server hour:
+ot
+0      13
+1      76
+2     262
+3     116
+4     168
+5      57
+6     106
+7      36
+8      36
+9      55
+10     57
+11     25
+12     65
+13     21
+14     32
+15     46
+16     45
+17     60
+18     53
+19     33
+20     34
+21     35
+22     19
+23     10
+  hours 01-06 = 785 / 1460 = 54%
+
+first legs by weekday (0=Mon):
+ot
+0    306
+1    282
+2    313
+3    271
+4    288
+
+========================================================================
+3. PENDING ORDERS  (the limit-straddle bot)
+========================================================================
+type
+Buy Limit     58
+Sell Limit    56
+Buy Stop       1
+
+placement hour   : {17: 114, 3: 1}
+lifetime (hours) : median 5.0000  min 0.041  max 5.413
+stop distance    : {5000.0: 114}
+straddle half-width (points): n=45 median 351 min 249 max 716
+
+========================================================================
+4. TAKE PROFIT / STOP LOSS  (bot fingerprints)
+========================================================================
+single-leg positions, configured TP distance (points) x symbol:
+tpb     140.0  180.0  200.0  260.0  300.0  350.0  370.0
+sym                                                    
+AUDCAD      1      1     49    184     79     16     71
+AUDNZD     50      1      0     81      1      1      0
+NZDCAD      1    117      0    209     43      0      1
+
+same, by year:
+tpb   140.0  180.0  200.0  260.0  300.0  350.0  370.0
+ot                                                   
+2022     15     29     26    118      1      1     13
+2023     28     32     22    165      0      0     33
+2024      9     29      1     70      3      1     21
+2025      0     27      0    115     30     14      5
+2026      0      2      0      6     89      1      0
+
+stop distance (points, rounded to 100), most common:
+slr
+5000.0    1140
+4700.0     365
+4500.0     206
+3000.0     139
+4200.0     105
+4800.0     103
+4000.0      44
+4400.0      31
+
+TP bucket x SL bucket (single-leg positions):
+slr    3000.0  4900.0  5000.0  5600.0  6300.0
+tpb                                          
+260.0       1       0     467       0       0
+300.0      69      15       0      13      14
+
+========================================================================
+5. AVERAGING GRID
+========================================================================
+max legs in one basket : 10
+
+basket size distribution:
+ot
+1     1954
+2      609
+3      255
+4      102
+5       56
+6       22
+7       18
+8        5
+9        7
+10       5
+
+adverse step between consecutive legs (points), by leg index:
+   median   mean  count
+k                      
+1   268.0  318.0   1079
+2   238.0  247.0    470
+3   208.0  208.0    215
+4   202.0  216.0    113
+5   185.0  206.0     57
+6   180.0  187.0     35
+7   171.0  193.0     17
+8   178.0  186.0     12
+9   170.0  163.0      5
+
+lot ratio leg(n)/leg(n-1):
+ratio
+2.00    772
+1.00    721
+3.00    137
+1.50     85
+1.33     50
+1.25     28
+
+time between legs (hours): median 8.3  mean 22.0
+
+========================================================================
+6. BASKET EXIT  (the common take profit)
+========================================================================
+multi-leg baskets                       : 1079
+baskets where every leg shares one TP   : 734 (68%)
+
+hypothesis:  TP_basket = breakEven + TP_points * firstLot / totalLots
+(i.e. the basket banks exactly what leg #1 was aiming at)
+
+  TP=140  -> within 5 pts:   0.1%   within 15 pts:   3.5%
+  TP=180  -> within 5 pts:   0.0%   within 15 pts:   5.3%
+  TP=200  -> within 5 pts:   0.3%   within 15 pts:  10.2%
+  TP=260  -> within 5 pts:  30.5%   within 15 pts:  61.9%
+  TP=300  -> within 5 pts:  20.4%   within 15 pts:  40.2%
+  TP=350  -> within 5 pts:   8.4%   within 15 pts:  20.8%
+  TP=370  -> within 5 pts:   6.7%   within 15 pts:  17.0%
+
+  best-fitting level per basket -> within 10 pts: 65.3%
+  implied TP (X * total/first), median: 304
+
+========================================================================
+7. IS IT A REVERSAL (FADE) SYSTEM?
+========================================================================
+A sparse price series is rebuilt from every open and close price in
+the export, then each first leg is located inside the preceding range.
+
+price samples: 7640
+
+prior move in the window, signed so that negative = the market moved
+AGAINST the direction the bot then took (i.e. it faded the move):
+     count   mean    std     min    25%    50%    75%     max
+bh                                                           
+6    435.0 -137.4  216.9 -1405.0 -226.0 -106.0  -18.0   689.0
+12   711.0 -147.6  260.8 -1736.0 -279.0 -122.0   -5.0   741.0
+24  1060.0 -106.2  359.0 -1500.0 -326.3 -103.0  127.3  1247.0
+
+share of first legs that fade the preceding move:
+bh
+6     0.809
+12    0.757
+24    0.631
+
+where the entry sits inside the window range (0 = low, 1 = high):
+bh  dir
+6   -1     1.000
+     1     0.000
+12  -1     1.000
+     1     0.000
+24  -1     1.000
+     1     0.021
+
+-> buys are opened at the bottom of the range, sells at the top.
